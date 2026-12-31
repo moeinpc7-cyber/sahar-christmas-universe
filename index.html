@@ -344,22 +344,12 @@ async function setMusic(on){
   updateSoundUI();
  }
 }
-async function loadSong(){
- if(loading||songReady)return;
- loading=true;trackMissing=false;updateSoundUI();
- try{
-  const parts=await Promise.all(Array.from({length:21},(_,i)=>
-   fetch('./audio/part-'+String(i).padStart(2,'0')+'.txt').then(r=>{
-    if(!r.ok)throw Error('Audio request failed');return r.text()
-   })));
-  const raw=atob(parts.join('').replace(/\s/g,''));
-  const bytes=new Uint8Array(raw.length);
-  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-  if(trackURL)URL.revokeObjectURL(trackURL);
-  trackURL=URL.createObjectURL(new Blob([bytes],{type:'audio/mpeg'}));
-  track.src=trackURL;songReady=true;loading=false;updateSoundUI();
-  if(musicWanted)setMusic(true);
- }catch(e){loading=false;trackMissing=true;activeSound=false;updateSoundUI()}
+function loadSong(){
+ if(songReady)return;
+ track.src='./careless-whisper.mp3';
+ songReady=true;loading=false;trackMissing=false;
+ updateSoundUI();
+ if(musicWanted)setMusic(true);
 }
 function toggleMusic(){
  if(!songReady){musicWanted=true;loadSong();return}
