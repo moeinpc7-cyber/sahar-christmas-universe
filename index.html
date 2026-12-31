@@ -319,37 +319,51 @@ modal.close=(...args)=>{
  setTimeout(()=>{modal.classList.remove('closing');if(modal.classList.contains('fallback-dialog')){modal.classList.remove('fallback-dialog');document.documentElement.classList.remove('story-fallback');modal.removeAttribute('open');modal.dispatchEvent(new Event('close'))}else nativeDialogClose(...args)},240);
 };
 modal.addEventListener('cancel',e=>{e.preventDefault();modal.close()});
-let musicWanted=true,trackMissing=false,trackURL='';
+let musicWanted=true,trackMissing=false,trackURL='',songReady=false,loading=false;
 const track=document.querySelector('#loveTrack');
-track.loop=true;track.preload='auto';track.volume=.5;track.muted=false;
+track.loop=true;track.preload='auto';track.muted=false;
+try{track.volume=.5}catch(e){}
 function updateSoundUI(){
- document.querySelector('#soundText').textContent=trackMissing?'Choose song':activeSound?'Music on':'Music off';
+ document.querySelector('#soundText').textContent=loading?'Loading music':trackMissing?'Retry music':activeSound?'Music on':'Play music';
  document.querySelector('#sound').setAttribute('aria-pressed',String(activeSound));
- document.querySelector('#introSound').textContent=trackMissing?'Choose Careless Whisper audio':activeSound?'Music on · Tap to mute':musicWanted?'Tap anywhere to enable music':'Music muted · Tap to enable';
+ document.querySelector('#introSound').textContent=loading?'Loading music…':trackMissing?'Tap to retry music':activeSound?'Music on · Tap to mute':'Tap to play music';
  document.querySelector('#waves').setAttribute('d',activeSound?'M16 8q5 4 0 8m3-11q8 7 0 14':'m16 9 5 6m0-6-5 6');
 }
-function markMissing(){trackMissing=true;activeSound=false;updateSoundUI()}
-track.addEventListener('error',markMissing);
-track.addEventListener('playing',()=>{if(!musicWanted){track.pause();return}trackMissing=false;activeSound=true;updateSoundUI()});
-let playAttempt=0;
 async function setMusic(on){
- musicWanted=on;const attempt=++playAttempt;
+ musicWanted=on;
  if(!on){track.pause();activeSound=false;updateSoundUI();return}
- track.muted=false;
+ if(!songReady){if(!loading)loadSong();return}
  try{
-  await track.play();
+  const p=track.play();
+  if(p)await p;
   if(!musicWanted){track.pause();return}
-  if(attempt!==playAttempt)return;
-  activeSound=true;trackMissing=false;updateSoundUI();
+  activeSound=!track.paused;trackMissing=false;updateSoundUI();
  }catch(e){
-  if(attempt!==playAttempt||!musicWanted)return;
   activeSound=false;
-  if(e.name==='NotSupportedError'||track.error)markMissing();else updateSoundUI();
+  if(e.name==='NotSupportedError'||track.error)trackMissing=true;
+  updateSoundUI();
  }
 }
+async function loadSong(){
+ if(loading||songReady)return;
+ loading=true;trackMissing=false;updateSoundUI();
+ try{
+  const parts=await Promise.all(Array.from({length:21},(_,i)=>
+   fetch('./audio/part-'+String(i).padStart(2,'0')+'.txt').then(r=>{
+    if(!r.ok)throw Error('Audio request failed');return r.text()
+   })));
+  const raw=atob(parts.join('').replace(/\s/g,''));
+  const bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  if(trackURL)URL.revokeObjectURL(trackURL);
+  trackURL=URL.createObjectURL(new Blob([bytes],{type:'audio/mpeg'}));
+  track.src=trackURL;songReady=true;loading=false;updateSoundUI();
+  if(musicWanted)setMusic(true);
+ }catch(e){loading=false;trackMissing=true;activeSound=false;updateSoundUI()}
+}
 function toggleMusic(){
- if(!songReady){return}
- if(trackMissing){document.querySelector('#songFile').click();return}
+ if(!songReady){musicWanted=true;loadSong();return}
+ if(trackMissing){track.load();trackMissing=false;setMusic(true);return}
  setMusic(!activeSound);
 }
 document.querySelector('#sound').onclick=toggleMusic;
@@ -357,23 +371,19 @@ document.querySelector('#introSound').onclick=toggleMusic;
 document.querySelector('#songFile').onchange=e=>{
  const f=e.target.files[0];if(!f)return;
  if(trackURL)URL.revokeObjectURL(trackURL);
- trackURL=URL.createObjectURL(f);trackMissing=false;track.src=trackURL;setMusic(true);
+ trackURL=URL.createObjectURL(f);track.src=trackURL;songReady=true;trackMissing=false;setMusic(true);
 };
-let songReady=false;
+track.addEventListener('playing',()=>{activeSound=true;trackMissing=false;updateSoundUI()});
+track.addEventListener('pause',()=>{activeSound=false;updateSoundUI()});
+track.addEventListener('error',()=>{if(songReady){trackMissing=true;activeSound=false;updateSoundUI()}});
 function unlockMusic(e){
- if(!songReady)return;
- if(!musicWanted||activeSound||trackMissing||e.target.closest('#sound,#introSound,.song-picker,#songFile'))return;
+ if(!musicWanted||activeSound||!songReady||e.target.closest('#sound,#introSound,.song-picker,#songFile'))return;
  setMusic(true);
 }
-document.addEventListener('pointerdown',unlockMusic,true);
-document.addEventListener('keydown',unlockMusic,true);
-document.addEventListener('touchend',unlockMusic,{capture:true,passive:true});
 document.addEventListener('click',unlockMusic,true);
-track.addEventListener('canplay',()=>{if(musicWanted&&track.paused)setMusic(true)});
+document.addEventListener('keydown',unlockMusic,true);
 window.addEventListener('pageshow',()=>{if(songReady&&musicWanted&&track.paused)setMusic(true)});
-Promise.all(Array.from({length:21},(_,i)=>fetch('./audio/part-'+String(i).padStart(2,'0')+'.txt').then(r=>{if(!r.ok)throw Error('Audio load failed');return r.text()})))
- .then(parts=>{track.src='data:audio/mpeg;base64,'+parts.join('');songReady=true;if(musicWanted)setMusic(true)})
- .catch(()=>{trackMissing=true;updateSoundUI()});
+loadSong();
 const opening=document.querySelector('#opening'),starField=document.querySelector('#openingStars');
 for(let i=0;i<95;i++){
  let el=document.createElement('i');el.style.left=((i*73.137)%100)+'%';el.style.top=((i*41.713)%100)+'%';
